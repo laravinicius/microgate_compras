@@ -84,7 +84,8 @@ Baseado em `backend/.env.example`:
 - `NODE_ENV` (ex.: `development` | `production`)
 - `HOST` (padrao local: `127.0.0.1`)
 - `PORT` (padrao: `4000`)
-- `FRONTEND_URL` (origem permitida no CORS e base de links de email)
+- `FRONTEND_URLS` (origens permitidas no CORS, separadas por virgula; a primeira define a base dos links de email)
+- `FRONTEND_URL` (usada quando `FRONTEND_URLS` nao esta definida)
 - `DATABASE_URL` (conexao PostgreSQL)
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (email)
 - `ENABLE_EMAIL` (`true`/`false`)
@@ -94,6 +95,8 @@ Observacoes importantes:
 
 - Em producao, o backend nao inicia se `AUTH_SECRET` estiver no valor padrao inseguro.
 - Nao versione `.env` real com credenciais.
+- O endereco principal e `https://compras.microgateit.com.br`; o dominio anterior permanece permitido durante a transicao.
+- A configuracao do PM2 tem prioridade sobre o `.env`. Reaplique o arquivo de configuracao ao alterar `FRONTEND_URLS`.
 
 ### Frontend (`frontend/.env`)
 
@@ -119,7 +122,9 @@ No desenvolvimento, o Vite faz proxy de `/api` para `http://localhost:4000`.
 
 ### Raiz do projeto
 
-O `package.json` da raiz nao possui scripts de build/check do projeto.
+- `npm run reload:prd` / `npm run reload:hml`: build do frontend e recarga do PM2 com o ambiente indicado, seguida de `pm2 save`.
+- `npm test`: testes de notificacoes e da migracao de emails, sem envio de mensagens.
+- `npm run reload` sem ambiente mostra as opcoes e encerra sem alterar os processos.
 
 ## API (resumo)
 
@@ -178,6 +183,8 @@ Em producao, a recomendacao e:
 - Proxy de `/api` para backend em `127.0.0.1:4000`
 
 Guia operacional completo (homologacao -> producao): `deploy.md`.
+
+Procedimento de migracao de dominio, verificacoes e reversao: `domain-migration.md`.
 
 ## Verificacao rapida
 

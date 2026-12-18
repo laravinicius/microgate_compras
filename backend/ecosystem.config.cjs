@@ -14,11 +14,11 @@ module.exports = {
         TRUST_PROXY: '1'
       },
       env_hml: {
-        FRONTEND_URLS: 'https://compras.microgateinformatica.com.br,http://192.168.101.43,http://192.168.101.43:8081'
+        FRONTEND_URLS: 'https://compras.microgateit.com.br,https://compras.microgateinformatica.com.br,http://192.168.101.43,http://192.168.101.43:8081'
       },
       env_prd: {
         FRONTEND_URLS:
-          'https://compras.microgateinformatica.com.br,https://portal.microgateinformatica.com.br,https://restrito.microgateinformatica.com.br,http://192.168.101.42,http://192.168.101.42:8081'
+          'https://compras.microgateit.com.br,https://compras.microgateinformatica.com.br,https://portal.microgateinformatica.com.br,https://restrito.microgateinformatica.com.br,http://192.168.101.42,http://192.168.101.42:8081'
       }
     }
   ]

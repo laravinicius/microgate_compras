@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "reload": "bash reload.sh hml",
-    "reload:hml": "bash reload.sh hml",
-    "reload:prd": "bash reload.sh prd",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "reload": "bash scripts/reload.sh",
+    "reload:hml": "bash scripts/reload.sh hml",
+    "reload:prd": "bash scripts/reload.sh prd",
+    "test": "npm --prefix backend test"
   },
   "keywords": [],
   "author": "",

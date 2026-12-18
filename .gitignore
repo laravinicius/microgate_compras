@@ -55,5 +55,6 @@ Thumbs.db
 
 # Reload script (local dev only)
 reload.sh
+!/scripts/reload.sh
 tmp/
 temp/

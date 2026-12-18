@@ -1,14 +1,22 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { sendBuyerNotification } from '../src/utils/email.js';
+import { sendBuyerNotification, sendBudgetApprovalNotification } from '../src/utils/email.js';
+
+const [recipient, kind = 'created', orderId = 'TEST-0001'] = process.argv.slice(2);
+
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient ?? '') || !['created', 'approved'].includes(kind)) {
+  console.error('Uso: node scripts/send_test_email.js destinatario [created|approved] [id-do-teste]');
+  process.exit(1);
+}
 
 (async () => {
   try {
-    const sent = await sendBuyerNotification({
-      buyerEmail: 'vinicius@microgateinformatica.com.br',
-      buyerName: 'Vinicius',
-      orderId: 'TEST-0001',
+    const notify = kind === 'approved' ? sendBudgetApprovalNotification : sendBuyerNotification;
+    const sent = await notify({
+      buyerEmail: recipient,
+      buyerName: 'Teste de notificacoes',
+      orderId,
       orderData: {
         items: [
           { productName: 'Produto Teste', quantity: 1, productValue: 10, passedValue: 10 }

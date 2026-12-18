@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import microgateLogo from './assets/logo_horizontal_white.webp';
+import { useEffect, useRef, useState } from 'react';
+import microgateLogo from './assets/logo-site.webp';
+import AuthenticatedShell from './components/AuthenticatedShell.jsx';
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
 const tokenStorageKey = 'compras-auth-token';
@@ -88,6 +89,16 @@ const emptyPasswordForm = {
   currentPassword: '',
   newPassword: '',
   confirmPassword: ''
+};
+
+const emptyOrderMedia = {
+  isOpen: false,
+  src: '',
+  title: '',
+  subtitle: '',
+  mediaType: 'image',
+  loading: false,
+  error: ''
 };
 
 const createEmptyRequestItem = () => ({
@@ -369,14 +380,198 @@ function formatRoleLabel(role) {
   return roleLabels[normalizeRole(role)] || role || '-';
 }
 
+const orderListColumns = [
+  'ID', 'Última atualização', 'Solicitante', 'Comprador', 'Descrição', 'Itens', 'Urgência', 'Status'
+];
+
+const orderStatusTones = {
+  pendente: 'warning',
+  pending: 'warning',
+  'pendente email': 'warning',
+  email_pending: 'warning',
+  aguardando_aprovacao_do_cliente: 'warning',
+  em_orcamento: 'info',
+  [mergedPurchasedStatus]: 'info',
+  [finalizedStatus]: 'success',
+  orcamento_aprovado: 'success',
+  cancelado: 'danger',
+  cancelled: 'danger'
+};
+
+function OrderList({ orders, historical = false, onOpenOrder, onReopenOrder, reopeningOrderId }) {
+  if (!orders.length) {
+    return (
+      <p className="empty-state">
+        {historical ? 'Nenhum pedido finalizado encontrado.' : 'Nenhum pedido ativo encontrado.'}
+      </p>
+    );
+  }
+
+  const columns = historical ? [...orderListColumns, 'Ação'] : orderListColumns;
+
+  return (
+    <div
+      className={historical ? 'orders-table orders-table--history' : 'orders-table'}
+      role="table"
+      aria-label={historical ? 'Pedidos finalizados' : 'Pedidos ativos'}
+    >
+      <div className="orders-table__head" role="row">
+        {columns.map((column) => <span key={column} role="columnheader">{column}</span>)}
+      </div>
+      {orders.map((order) => {
+        const status = orderStatusTones[order.status] || 'neutral';
+        const priority = order.urgency === 'priority';
+        const cells = [
+          <button
+            type="button"
+            className="order-open"
+            aria-label={`Abrir pedido ${order.id}`}
+            onClick={() => onOpenOrder(order.id)}
+          >
+            #{order.id}
+          </button>,
+          formatDateTime(order.updatedAt || order.createdAt),
+          order.requesterName || order.requesterUsername || '-',
+          order.buyerName || order.buyerUsername || '-',
+          <strong>{order.requestName || '-'}</strong>,
+          order.itemsCount,
+          <span className={priority ? 'urgency-label urgency-label--priority' : 'urgency-label'}>
+            {priority ? 'Prioridade' : 'Normal'}
+          </span>,
+          <span className={`status-chip status-chip--${status}`}>{formatOrderStatus(order.status)}</span>
+        ];
+
+        if (historical) {
+          cells.push(onReopenOrder ? (
+            <button
+              type="button"
+              className="button button--compact"
+              onClick={() => onReopenOrder(order)}
+              disabled={reopeningOrderId === order.id}
+            >
+              {reopeningOrderId === order.id ? 'Reabrindo...' : 'Reabrir'}
+            </button>
+          ) : '-');
+        }
+
+        return (
+          <div
+            key={order.id}
+            className="order-row"
+            role="row"
+            onClick={(event) => {
+              if (!event.target.closest('button')) onOpenOrder(order.id);
+            }}
+          >
+            {cells.map((value, index) => (
+              <div key={columns[index]} className="order-cell" role="cell">
+                <span className="order-cell__label" aria-hidden="true">{columns[index]}</span>
+                <div>{value}</div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function AuthLayout({ children }) {
+  return (
+    <div className="auth-layout">
+      <header className="auth-header">
+        <div className="auth-header__inner">
+          <img src={microgateLogo} alt="Microgate IT Solutions" />
+        </div>
+      </header>
+      <main className="panel auth-panel" aria-labelledby="auth-title">{children}</main>
+    </div>
+  );
+}
+
+function OrderMediaDialog({ media, onClose }) {
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  const mediaLabel = media.mediaType === 'video' ? 'Vídeo do item' : 'Imagem do item';
+
+  function close() {
+    dialogRef.current.close();
+    onClose();
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="photo-modal"
+      aria-labelledby="media-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+    >
+      <div className="photo-modal__box">
+        <div className="photo-modal__content">
+          {media.loading && (
+            <p role="status">Carregando {media.mediaType === 'video' ? 'vídeo' : 'imagem'}...</p>
+          )}
+          {media.error && <p className="photo-modal__error" role="alert">{media.error}</p>}
+          {!media.loading && !media.error && media.src && (
+            media.mediaType === 'video' ? (
+              <video src={media.src} controls autoPlay playsInline className="photo-modal__video" />
+            ) : (
+              <img src={media.src} alt={media.title || mediaLabel} />
+            )
+          )}
+        </div>
+        <div className="photo-modal__footer">
+          <div>
+            <h2 id="media-title" className="photo-modal__title">{media.title || mediaLabel}</h2>
+            <p className="photo-modal__subtitle">{media.subtitle}</p>
+          </div>
+          <button type="button" className="button" onClick={close}>Fechar</button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function OrderSectionNav({ currentSection, onChange }) {
+  const sections = [
+    ['order', 'Pedido'],
+    ['comments', 'Comentários'],
+    ['history', 'Histórico']
+  ];
+
+  return (
+    <nav className="order-actions-sidebar" aria-label="Seções do pedido">
+      {sections.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          className="order-actions-nav-button"
+          aria-pressed={currentSection === id}
+          onClick={() => onChange(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 function OrderTimelineSection({ title, entries, emptyMessage, contentField = 'description' }) {
   return (
     <section className="order-block">
-      <div className="section-header">
-        <div>
-          <p className="eyebrow">{title}</p>
-        </div>
-      </div>
+      <h2>{title}</h2>
 
       <div className="history-list">
         {entries?.length ? (
@@ -415,14 +610,10 @@ function OrderDetailContent({
     return (
       <>
         <section className="order-block">
-          <div className="section-header">
-            <div>
-              <p className="eyebrow">Comentarios</p>
-            </div>
-          </div>
+          <h2>Comentários</h2>
 
           <label>
-            <span>Comentarios / Obs</span>
+            <span>Comentários / Obs</span>
             <textarea
               value={commentDraft}
               onChange={(event) => updateSelectedOrderCommentDraft(event.target.value)}
@@ -433,9 +624,9 @@ function OrderDetailContent({
         </section>
 
         <OrderTimelineSection
-          title="Histórico de comentarios"
+          title="Histórico de comentários"
           entries={selectedOrder.commentsHistory}
-          emptyMessage="Nenhum comentario registrado ainda."
+          emptyMessage="Nenhum comentário registrado ainda."
           contentField="comment"
         />
       </>
@@ -445,9 +636,9 @@ function OrderDetailContent({
   if (currentSection === 'history') {
     return (
       <OrderTimelineSection
-        title="Histórico de alteracoes"
+        title="Histórico de alterações"
         entries={selectedOrder.history}
-        emptyMessage="Nenhuma alteracao registrada ainda."
+        emptyMessage="Nenhuma alteração registrada ainda."
       />
     );
   }
@@ -455,11 +646,7 @@ function OrderDetailContent({
   return (
     <>
       <section className="order-block">
-        <div className="section-header">
-          <div>
-            <p className="eyebrow">Informacoes gerais</p>
-          </div>
-        </div>
+        <h2>Informações gerais</h2>
 
         <div className="order-general-grid">
           <label>
@@ -491,7 +678,7 @@ function OrderDetailContent({
           </label>
 
           <label>
-            <span>urgência</span>
+            <span>Urgência</span>
             <input
               type="text"
               value={selectedOrder.urgency === 'priority' ? 'Prioridade' : 'Normal'}
@@ -555,79 +742,56 @@ function OrderDetailContent({
       </section>
 
       <section className="order-block">
-        <div className="section-header">
-          <div>
-            <p className="eyebrow">Itens solicitados</p>
-          </div>
-        </div>
+        <h2>Itens solicitados</h2>
 
-        <div className="order-items-table">
-          <div className="order-items-table__head">
-            <span>Produto</span>
-            <span>Cód. do Produto</span>
-            <span>Qtd</span>
-            <span>Link</span>
-            <span>Imagem</span>
-            <span>Detalhes</span>
-            <span>Compra PY</span>
-            <span>Valor do produto</span>
-            <span>Frete</span>
-            <span>Valor da venda</span>
-            <span>Valor repassado</span>
-          </div>
-
-          <div className="order-items-table__body">
-            {selectedOrder.items.map((item) => (
-              <article key={item.id} className="order-item-row">
-                <strong>{item.productName}</strong>
-                <input
-                  type="text"
-                  value={item.productCode || ''}
-                  onChange={(event) =>
-                    updateSelectedOrderItem(item.id, 'productCode', event.target.value)
-                  }
-                  placeholder="Nao informado"
-                  disabled={!selectedOrderCanEdit}
-                />
-                <span>{item.quantity}</span>
-                <div className="order-item-link-field">
+        <div className="items-list">
+          {selectedOrder.items.map((item) => (
+            <article key={item.id} className="item-card order-item">
+              <div className="item-card__header">
+                <h3>{item.productName}</h3>
+                <span className="pill">Qtd. {item.quantity}</span>
+              </div>
+              <div className="form-grid form-grid--product">
+                <label>
+                  <span>Cód. do Produto</span>
                   <input
-                    type="url"
-                    value={item.productLink}
+                    type="text"
+                    value={item.productCode || ''}
                     onChange={(event) =>
-                      updateSelectedOrderItem(item.id, 'productLink', event.target.value)
+                      updateSelectedOrderItem(item.id, 'productCode', event.target.value)
                     }
-                    placeholder="https://..."
+                    placeholder="Não informado"
                     disabled={!selectedOrderCanEdit}
                   />
+                </label>
+                <div className="order-item-link">
+                  <label>
+                    <span>Link do produto</span>
+                    <input
+                      type="url"
+                      value={item.productLink}
+                      onChange={(event) =>
+                        updateSelectedOrderItem(item.id, 'productLink', event.target.value)
+                      }
+                      placeholder="https://..."
+                      disabled={!selectedOrderCanEdit}
+                    />
+                  </label>
                   <button
                     type="button"
-                    className="button button--ghost"
+                    className="button"
                     onClick={() => window.open(item.productLink, '_blank', 'noopener,noreferrer')}
                     disabled={!item.productLink}
                   >
-                    Abrir
+                    Abrir link
                   </button>
                 </div>
-                <div className="order-item-link-field">
-                  <button
-                    type="button"
-                    className="button button--ghost"
-                    onClick={() => openOrderItemMedia(selectedOrder.id, item.id, 'image', item.productName)}
-                    disabled={!item.imageUrl}
-                  >
-                    Ver imagem
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--ghost"
-                    onClick={() => openOrderItemMedia(selectedOrder.id, item.id, 'video', item.productName)}
-                    disabled={!item.videoUrl}
-                  >
-                    Ver vídeo
-                  </button>
+              </div>
+              <div className="form-grid">
+                <div className="order-item__notes">
+                  <strong>Detalhes</strong>
+                  <p>{item.notes || '-'}</p>
                 </div>
-                <span>{item.notes || '-'}</span>
                 <label className="checkbox-field">
                   <input
                     type="checkbox"
@@ -637,42 +801,74 @@ function OrderDetailContent({
                     }
                     disabled={!selectedOrderCanEdit}
                   />
-                  <span>Sim</span>
+                  <span>Compra Paraguai</span>
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={item.productValue}
-                  onChange={(event) =>
-                    updateSelectedOrderItem(item.id, 'productValue', event.target.value)
-                  }
-                  disabled={!selectedOrderCanEdit}
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={item.frete || 0}
-                  onChange={(event) =>
-                    updateSelectedOrderItem(item.id, 'frete', event.target.value)
-                  }
-                  disabled={!selectedOrderCanEdit}
-                />
-                <input type="text" value={formatCurrencyValue(item.saleValue)} readOnly />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={item.passedValue}
-                  onChange={(event) =>
-                    updateSelectedOrderItem(item.id, 'passedValue', event.target.value)
-                  }
-                  disabled={!selectedOrderCanEdit}
-                />
-              </article>
-            ))}
-          </div>
+              </div>
+              <div className="form-grid">
+                <label>
+                  <span>Valor do produto</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={item.productValue}
+                    onChange={(event) =>
+                      updateSelectedOrderItem(item.id, 'productValue', event.target.value)
+                    }
+                    disabled={!selectedOrderCanEdit}
+                  />
+                </label>
+                <label>
+                  <span>Frete</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={item.frete || 0}
+                    onChange={(event) =>
+                      updateSelectedOrderItem(item.id, 'frete', event.target.value)
+                    }
+                    disabled={!selectedOrderCanEdit}
+                  />
+                </label>
+                <label>
+                  <span>Valor da venda</span>
+                  <input type="text" value={formatCurrencyValue(item.saleValue)} readOnly />
+                </label>
+                <label>
+                  <span>Valor repassado</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={item.passedValue}
+                    onChange={(event) =>
+                      updateSelectedOrderItem(item.id, 'passedValue', event.target.value)
+                    }
+                    disabled={!selectedOrderCanEdit}
+                  />
+                </label>
+              </div>
+              <div className="order-item__media">
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => openOrderItemMedia(selectedOrder.id, item.id, 'image', item.productName)}
+                  disabled={!item.imageUrl}
+                >
+                  Ver imagem
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => openOrderItemMedia(selectedOrder.id, item.id, 'video', item.productName)}
+                  disabled={!item.videoUrl}
+                >
+                  Ver vídeo
+                </button>
+              </div>
+            </article>
+          ))}
         </div>
 
         <div className="order-total">
@@ -700,7 +896,7 @@ function PasswordChangeContent({
           <div className="section-header section-header--page">
             <div>
               <p className="eyebrow">Conta</p>
-              <h1 className="page-title">Alterar senha</h1>
+              <h1>Alterar senha</h1>
               <p className="description">
                 {currentUser.passwordChangeRequired
                   ? 'A senha inicial precisa ser alterada antes de continuar.'
@@ -745,7 +941,7 @@ function PasswordChangeContent({
             </p>
           ) : null}
 
-          <button type="submit" className="button button--green" disabled={isSavingPassword}>
+          <button type="submit" className="button button--primary" disabled={isSavingPassword}>
             {isSavingPassword ? 'Salvando...' : 'Salvar senha'}
           </button>
         </form>
@@ -797,15 +993,8 @@ function App() {
   const [isSavingUser, setIsSavingUser] = useState(false);
   const [formMessage, setFormMessage] = useState('');
   const [popup, setPopup] = useState(null);
-  const [orderImageModal, setOrderImageModal] = useState({
-    isOpen: false,
-    src: '',
-    title: '',
-    subtitle: '',
-    mediaType: 'image',
-    loading: false,
-    error: ''
-  });
+  const [orderImageModal, setOrderImageModal] = useState(emptyOrderMedia);
+  const mediaRequest = useRef(null);
   const [linkedOrderId, setLinkedOrderId] = useState(() => getOrderIdFromUrl());
 
   const activeOrders = orders.filter((order) => !isFinishedStatus(order.status));
@@ -1145,15 +1334,6 @@ function App() {
     loadOrderDetails(orderId);
   }
 
-  function handleOrderRowKeyDown(event, orderId) {
-    if (event.key !== 'Enter' && event.key !== ' ') {
-      return;
-    }
-
-    event.preventDefault();
-    openOrderActions(orderId);
-  }
-
   function closeOrderActions() {
     setSelectedOrder(null);
     setSelectedOrderError('');
@@ -1334,19 +1514,20 @@ function App() {
   function changeTab(nextTab) {
     if (nextTab === activeTab) {
       closeOrderActions();
-      return;
+      return true;
     }
 
     if (passwordChangeRequired && nextTab !== 'password') {
-      return;
+      return false;
     }
 
     if (!confirmDiscardUnsavedRequest()) {
-      return;
+      return false;
     }
 
     closeOrderActions();
     setActiveTab(nextTab);
+    return true;
   }
 
   async function handleLogin(event) {
@@ -1697,42 +1878,26 @@ function App() {
   }
 
   function closeOrderImageModal() {
-    setOrderImageModal((current) => {
-      if (current.src?.startsWith('blob:')) {
-        URL.revokeObjectURL(current.src);
-      }
-
-      return {
-        isOpen: false,
-        src: '',
-        title: '',
-        subtitle: '',
-        mediaType: 'image',
-        loading: false,
-        error: ''
-      };
-    });
+    mediaRequest.current?.abort();
+    setOrderImageModal(emptyOrderMedia);
   }
 
   async function openOrderItemMedia(orderId, itemId, mediaKind, productName = '') {
-    setOrderImageModal((current) => {
-      if (current.src?.startsWith('blob:')) {
-        URL.revokeObjectURL(current.src);
-      }
-
-      return {
-        isOpen: true,
-        src: '',
-        title: productName || `Item #${itemId}`,
-        subtitle: `Pedido #${orderId}`,
-        mediaType: mediaKind,
-        loading: true,
-        error: ''
-      };
+    mediaRequest.current?.abort();
+    const controller = new AbortController();
+    mediaRequest.current = controller;
+    setOrderImageModal({
+      ...emptyOrderMedia,
+      isOpen: true,
+      title: productName || `Item #${itemId}`,
+      subtitle: `Pedido #${orderId}`,
+      mediaType: mediaKind,
+      loading: true
     });
 
     try {
       const response = await fetch(`${apiBaseUrl}/orders/${orderId}/items/${itemId}/${mediaKind}`, {
+        signal: controller.signal,
         headers: {
           Authorization: `Bearer ${token}`
         }
@@ -1747,6 +1912,7 @@ function App() {
       }
 
       const mediaBlob = await response.blob();
+      if (controller.signal.aborted) return;
       const mediaObjectUrl = URL.createObjectURL(mediaBlob);
       setOrderImageModal((current) => ({
         ...current,
@@ -1755,6 +1921,7 @@ function App() {
         error: ''
       }));
     } catch (error) {
+      if (controller.signal.aborted) return;
       const errorMessage =
         error.message ||
         `Nao foi possivel carregar a ${mediaKind === 'video' ? 'video' : 'imagem'} deste item.`;
@@ -1876,134 +2043,67 @@ function App() {
 
   if (isBootstrapping) {
     return (
-      <div className="app-shell">
-        <main className="page page--auth">
-          <section className="panel panel--centered panel--auth">
-            <div className="auth-brand">
-              <img src={microgateLogo} alt="Microgate" className="auth-brand__logo" />
-              <div>
-                <p className="eyebrow">Sistema de Compras</p>
-                <h1>Validando sessao...</h1>
-              </div>
-            </div>
-          </section>
-        </main>
-      </div>
+      <AuthLayout>
+        <h1 id="auth-title">Sistema de Compras</h1>
+        <p className="description" role="status">Validando sessão...</p>
+      </AuthLayout>
     );
   }
 
   if (!currentUser) {
     return (
-      <div className="app-shell">
-        <main className="page page--auth">
-          <section className="panel panel--centered panel--auth-compact">
-            <form className="auth-form auth-form--panel" onSubmit={handleLogin}>
-              <div className="auth-brand auth-brand--stacked">
-                <img src={microgateLogo} alt="Microgate" className="auth-brand__logo" />
-                <h2>Sistema de Compras</h2>
-                <p className="eyebrow">Entrar</p>
-              </div>
+      <AuthLayout>
+        <h1 id="auth-title">Sistema de Compras</h1>
+        <p className="description">Acesse com seu usuário e senha.</p>
+        <form className="auth-form" onSubmit={handleLogin} aria-busy={isLoggingIn}>
+          <label>
+            <span>Usuário</span>
+            <input
+              type="text"
+              name="username"
+              value={loginForm.username}
+              onChange={(event) => updateLoginField('username', event.target.value)}
+              autoComplete="username"
+              autoCapitalize="none"
+            />
+          </label>
 
-              <label>
-                <span>Usuario</span>
-                <input
-                  type="text"
-                  value={loginForm.username}
-                  onChange={(event) => updateLoginField('username', event.target.value)}
-                  placeholder="Informe seu usuário"
-                  autoComplete="username"
-                />
-              </label>
+          <label>
+            <span>Senha</span>
+            <input
+              type="password"
+              name="password"
+              value={loginForm.password}
+              onChange={(event) => updateLoginField('password', event.target.value)}
+              autoComplete="current-password"
+            />
+          </label>
 
-              <label>
-                <span>Senha</span>
-                <input
-                  type="password"
-                  value={loginForm.password}
-                  onChange={(event) => updateLoginField('password', event.target.value)}
-                  placeholder="Informe sua senha"
-                  autoComplete="current-password"
-                />
-              </label>
-
-              {loginError ? <p className="feedback feedback--error">{loginError}</p> : null}
-
-              <button type="submit" className="button" disabled={isLoggingIn}>
-                {isLoggingIn ? 'Entrando...' : 'Entrar'}
-              </button>
-            </form>
-          </section>
-        </main>
-      </div>
+          {loginError && <p className="feedback feedback--error" role="alert">{loginError}</p>}
+          <button type="submit" className="button button--primary" disabled={isLoggingIn}>
+            {isLoggingIn ? 'Entrando...' : 'Entrar'}
+          </button>
+        </form>
+      </AuthLayout>
     );
   }
 
+  const navigationItems = passwordChangeRequired ? [] : [
+    { id: 'request', label: 'Novo pedido' },
+    { id: 'panel', label: 'Painel de pedidos' },
+    { id: 'history', label: 'Histórico' },
+    ...(canManageUsers(currentUser) ? [{ id: 'users', label: 'Usuários' }] : [])
+  ];
+
   return (
-    <div className="app-shell">
-      <header className="site-header">
-        <div className="site-header__inner">
-          <div className="site-brand">
-            <img src={microgateLogo} alt="Microgate" className="site-brand__logo" />
-            <div className="site-brand__copy">
-              <p className="eyebrow">Sistema de Compras</p>
-              <span>{currentUser.name}</span>
-            </div>
-          </div>
-
-          <div className="site-header__actions">
-            <nav className="tabbar">
-              {!passwordChangeRequired ? (
-                <>
-                  <button
-                    type="button"
-                    className={`tab-button tab-button--green ${activeTab === 'request' ? 'tab-button--active' : ''}`}
-                    onClick={() => changeTab('request')}
-                  >
-                    Novo pedido
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab-button ${activeTab === 'panel' ? 'tab-button--active' : ''}`}
-                    onClick={() => changeTab('panel')}
-                  >
-                    Painel de pedidos
-                  </button>
-                  <button
-                    type="button"
-                    className={`tab-button ${activeTab === 'history' ? 'tab-button--active' : ''}`}
-                    onClick={() => changeTab('history')}
-                  >
-                    Histórico
-                  </button>
-                  {canManageUsers(currentUser) ? (
-                    <button
-                      type="button"
-                      className={`tab-button ${activeTab === 'users' ? 'tab-button--active' : ''}`}
-                      onClick={() => changeTab('users')}
-                    >
-                      Usuários
-                    </button>
-                  ) : null}
-                </>
-              ) : null}
-
-              <button
-                type="button"
-                className={`tab-button ${activeTab === 'password' ? 'tab-button--active' : ''}`}
-                onClick={() => changeTab('password')}
-              >
-                Alterar senha
-              </button>
-            </nav>
-
-            <button type="button" className="button button--danger" onClick={handleLogout}>
-              Sair
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="page page--dashboard">
+    <AuthenticatedShell
+      items={navigationItems}
+      accountName={currentUser.name}
+      activeTab={activeTab}
+      viewKey={selectedOrder ? selectedOrder.id : activeTab}
+      onNavigate={changeTab}
+      onLogout={handleLogout}
+    >
         {popup ? (
           <div
             className={`notification notification--${popup.type}`}
@@ -2018,61 +2118,9 @@ function App() {
           </div>
         ) : null}
 
-        {orderImageModal.isOpen ? (
-          <div
-            className="photo-modal"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) {
-                closeOrderImageModal();
-              }
-            }}
-          >
-            <div className="photo-modal__box">
-              <div className="photo-modal__content">
-                {orderImageModal.loading ? (
-                  <p className="photo-modal__loading">
-                    Carregando {orderImageModal.mediaType === 'video' ? 'vídeo' : 'imagem'}...
-                  </p>
-                ) : null}
-
-                {!orderImageModal.loading && orderImageModal.error ? (
-                  <p className="photo-modal__error">{orderImageModal.error}</p>
-                ) : null}
-
-                {!orderImageModal.loading && !orderImageModal.error && orderImageModal.src ? (
-                  orderImageModal.mediaType === 'video' ? (
-                    <video
-                      src={orderImageModal.src}
-                      controls
-                      autoPlay
-                      playsInline
-                      className="photo-modal__video"
-                    />
-                  ) : (
-                    <img src={orderImageModal.src} alt={orderImageModal.title || 'Imagem do item'} />
-                  )
-                ) : null}
-              </div>
-
-              <div className="photo-modal__footer">
-                <div>
-                  <p className="photo-modal__title">
-                    {orderImageModal.title ||
-                      (orderImageModal.mediaType === 'video' ? 'Vídeo do item' : 'Imagem do item')}
-                  </p>
-                  <p className="photo-modal__subtitle">{orderImageModal.subtitle}</p>
-                </div>
-                <button
-                  type="button"
-                  className="button button--ghost"
-                  onClick={closeOrderImageModal}
-                >
-                  Fechar
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
+        {orderImageModal.isOpen && (
+          <OrderMediaDialog media={orderImageModal} onClose={closeOrderImageModal} />
+        )}
 
         {activeTab === 'password' ? (
           <PasswordChangeContent
@@ -2090,10 +2138,7 @@ function App() {
           <section className="request-layout">
             <article className="panel">
               <div className="section-header section-header--page">
-                <div>
-                  <p className="eyebrow">Novo pedido</p>
-                  <h1 className="page-title">Preencha os dados do pedido</h1>
-                </div>
+                <h1>Novo pedido</h1>
               </div>
 
               <form className="request-form" onSubmit={handleRequestSubmit}>
@@ -2126,7 +2171,7 @@ function App() {
                   </label>
 
                   <label>
-                    <span>urgência</span>
+                    <span>Urgência</span>
                     <select
                       value={requestForm.urgency}
                       onChange={(event) => updateRequestField('urgency', event.target.value)}
@@ -2159,12 +2204,9 @@ function App() {
                 </div>
 
                 <div className="items-header">
-                  <div>
-                    <p className="eyebrow">Itens</p>
-                    <h2>Produtos do pedido</h2>
-                  </div>
+                  <h2>Produtos do pedido</h2>
 
-                  <button type="button" className="button button--ghost" onClick={addRequestItem}>
+                  <button type="button" className="button" onClick={addRequestItem}>
                     Adicionar item
                   </button>
                 </div>
@@ -2176,7 +2218,7 @@ function App() {
                         <h3>Item {index + 1}</h3>
                         <button
                           type="button"
-                          className="button button--ghost"
+                          className="button"
                           onClick={() => removeRequestItem(index)}
                         >
                           Remover
@@ -2313,7 +2355,7 @@ function App() {
                             <img src={item.imagePreviewUrl} alt={`Preview do item ${index + 1}`} />
                             <button
                               type="button"
-                              className="button button--ghost"
+                              className="button"
                               onClick={() => updateRequestItemMedia(index, 'image', null)}
                             >
                               Remover imagem
@@ -2345,7 +2387,7 @@ function App() {
                             <video src={item.videoPreviewUrl} controls className="photo-modal__video" />
                             <button
                               type="button"
-                              className="button button--ghost"
+                              className="button"
                               onClick={() => updateRequestItemMedia(index, 'video', null)}
                             >
                               Remover vídeo
@@ -2366,7 +2408,7 @@ function App() {
                   </p>
                 ) : null}
 
-                <button type="submit" className="button button--green" disabled={isSubmittingRequest}>
+                <button type="submit" className="button button--primary" disabled={isSubmittingRequest}>
                   {isSubmittingRequest ? 'Enviando...' : 'Enviar pedido'}
                 </button>
               </form>
@@ -2382,38 +2424,16 @@ function App() {
                   <div className="section-header section-header--page order-actions-header">
                     <div className="order-actions-header__content">
                       <p className="eyebrow">Pedido #{selectedOrder.id}</p>
-                      <h1 className="page-title">{selectedOrder.requestName}</h1>
+                      <h1>{selectedOrder.requestName}</h1>
                       <p className="description">
-                        Acompanhe status, valores e Histórico deste pedido.
+                        Acompanhe status, valores e histórico do pedido.
                       </p>
                     </div>
 
-                    <aside className="order-actions-sidebar order-actions-sidebar--header">
-                      <button
-                        type="button"
-                        className={`order-actions-nav-button ${selectedOrderSection === 'order' ? 'order-actions-nav-button--active' : ''
-                          }`}
-                        onClick={() => setSelectedOrderSection('order')}
-                      >
-                        Pedido
-                      </button>
-                      <button
-                        type="button"
-                        className={`order-actions-nav-button ${selectedOrderSection === 'comments' ? 'order-actions-nav-button--active' : ''
-                          }`}
-                        onClick={() => setSelectedOrderSection('comments')}
-                      >
-                        Comentarios
-                      </button>
-                      <button
-                        type="button"
-                        className={`order-actions-nav-button ${selectedOrderSection === 'history' ? 'order-actions-nav-button--active' : ''
-                          }`}
-                        onClick={() => setSelectedOrderSection('history')}
-                      >
-                        Histórico
-                      </button>
-                    </aside>
+                    <OrderSectionNav
+                      currentSection={selectedOrderSection}
+                      onChange={setSelectedOrderSection}
+                    />
                   </div>
 
                   {selectedOrderError ? (
@@ -2442,15 +2462,15 @@ function App() {
                     {selectedOrderCanEdit ? (
                       <button
                         type="submit"
-                        className="button button--green"
+                        className="button button--primary"
                         disabled={isSavingSelectedOrder}
                       >
-                        {isSavingSelectedOrder ? 'Salvando...' : 'Salvar alteracoes'}
+                        {isSavingSelectedOrder ? 'Salvando...' : 'Salvar alterações'}
                       </button>
                     ) : null}
                     <button
                       type="button"
-                      className="button button--ghost"
+                      className="button"
                       onClick={closeOrderActions}
                     >
                       Voltar
@@ -2470,13 +2490,7 @@ function App() {
               ) : (
                 <>
                   <div className="section-header section-header--page">
-                    <div>
-                      <p className="eyebrow">Painel de pedidos</p>
-                      <h1 className="page-title">Lista de pedidos</h1>
-                      <p className="description">
-                        Consulte pedidos ativos, andamento de compras e movimentações recentes.
-                      </p>
-                    </div>
+                    <h1>Painel de pedidos</h1>
                   </div>
 
                   <div className="panel-toolbar">
@@ -2527,51 +2541,10 @@ function App() {
                   {ordersError ? <p className="feedback feedback--error">{ordersError}</p> : null}
 
                   {!isLoadingOrders && !ordersError ? (
-                    <div className="orders-table">
-                      <div className="orders-table__head">
-                        <span>ID</span>
-                        <span>Última atualização</span>
-                        <span>Solicitante</span>
-                        <span>Comprador</span>
-                        <span>Descrição</span>
-                        <span>Itens</span>
-                        <span>urgência</span>
-                        <span>Status</span>
-                      </div>
-
-                      <div className="orders-table__body">
-                        {activeOrders.length === 0 ? (
-                          <p className="empty-state">Nenhum pedido ativo encontrado.</p>
-                        ) : (
-                          activeOrders.map((order) => (
-                            <article
-                              key={order.id}
-                              className="order-row order-row--clickable"
-                              role="button"
-                              tabIndex={0}
-                              onClick={() => openOrderActions(order.id)}
-                              onKeyDown={(event) => handleOrderRowKeyDown(event, order.id)}
-                              aria-label={`Abrir pedido ${order.id}`}
-                            >
-                              <strong>#{order.id}</strong>
-                              <span>{formatDateTime(order.updatedAt || order.createdAt)}</span>
-                              <span>{order.requesterName || order.requesterUsername || '-'}</span>
-                              <span>{order.buyerName || order.buyerUsername || '-'}</span>
-                              <span>{order.requestName || '-'}</span>
-                              <span>{order.itemsCount}</span>
-                              <span
-                                className={
-                                  order.urgency === 'priority' ? 'urgency-label urgency-label--priority' : 'urgency-label'
-                                }
-                              >
-                                {order.urgency === 'priority' ? 'Prioridade' : 'Normal'}
-                              </span>
-                              <span className="status-chip">{formatOrderStatus(order.status)}</span>
-                            </article>
-                          ))
-                        )}
-                      </div>
-                    </div>
+                    <OrderList
+                      orders={activeOrders}
+                      onOpenOrder={openOrderActions}
+                    />
                   ) : null}
                 </>
               )}
@@ -2587,38 +2560,16 @@ function App() {
                   <div className="section-header section-header--page order-actions-header">
                     <div className="order-actions-header__content">
                       <p className="eyebrow">Histórico do pedido #{selectedOrder.id}</p>
-                      <h1 className="page-title">{selectedOrder.requestName}</h1>
+                      <h1>{selectedOrder.requestName}</h1>
                       <p className="description">
                         Pedidos finalizados sao considerados encerrados e ficam arquivados aqui.
                       </p>
                     </div>
 
-                    <aside className="order-actions-sidebar order-actions-sidebar--header">
-                      <button
-                        type="button"
-                        className={`order-actions-nav-button ${selectedOrderSection === 'order' ? 'order-actions-nav-button--active' : ''
-                          }`}
-                        onClick={() => setSelectedOrderSection('order')}
-                      >
-                        Pedido
-                      </button>
-                      <button
-                        type="button"
-                        className={`order-actions-nav-button ${selectedOrderSection === 'comments' ? 'order-actions-nav-button--active' : ''
-                          }`}
-                        onClick={() => setSelectedOrderSection('comments')}
-                      >
-                        Comentarios
-                      </button>
-                      <button
-                        type="button"
-                        className={`order-actions-nav-button ${selectedOrderSection === 'history' ? 'order-actions-nav-button--active' : ''
-                          }`}
-                        onClick={() => setSelectedOrderSection('history')}
-                      >
-                        Histórico
-                      </button>
-                    </aside>
+                    <OrderSectionNav
+                      currentSection={selectedOrderSection}
+                      onChange={setSelectedOrderSection}
+                    />
                   </div>
 
                   {selectedOrderError ? (
@@ -2647,15 +2598,15 @@ function App() {
                     {selectedOrderCanEdit ? (
                       <button
                         type="submit"
-                        className="button button--green"
+                        className="button button--primary"
                         disabled={isSavingSelectedOrder}
                       >
-                        {isSavingSelectedOrder ? 'Salvando...' : 'Salvar alteracoes'}
+                        {isSavingSelectedOrder ? 'Salvando...' : 'Salvar alterações'}
                       </button>
                     ) : null}
                     <button
                       type="button"
-                      className="button button--ghost"
+                      className="button"
                       onClick={closeOrderActions}
                     >
                       Voltar
@@ -2675,13 +2626,7 @@ function App() {
               ) : (
                 <>
                   <div className="section-header section-header--page">
-                    <div>
-                      <p className="eyebrow">Histórico</p>
-                      <h1 className="page-title">Pedidos finalizados</h1>
-                      <p className="description">
-                        Aqui ficam os pedidos finalizados, considerados concluidos.
-                      </p>
-                    </div>
+                    <h1>Pedidos finalizados</h1>
                   </div>
 
                   <div className="panel-toolbar">
@@ -2731,69 +2676,13 @@ function App() {
                   {ordersError ? <p className="feedback feedback--error">{ordersError}</p> : null}
 
                   {!isLoadingOrders && !ordersError ? (
-                    <div className="orders-table">
-                      <div className="orders-table__head">
-                        <span>ID</span>
-                        <span>Última atualização</span>
-                        <span>Solicitante</span>
-                        <span>Comprador</span>
-                        <span>Descrição</span>
-                        <span>Itens</span>
-                        <span>urgência</span>
-                        <span>Status</span>
-                        <span>Acao</span>
-                      </div>
-
-                      <div className="orders-table__body">
-                        {historicalOrders.length === 0 ? (
-                          <p className="empty-state">Nenhum pedido finalizado encontrado.</p>
-                        ) : (
-                          historicalOrders.map((order) => (
-                            <article
-                              key={order.id}
-                              className="order-row order-row--clickable"
-                              role="button"
-                              tabIndex={0}
-                              onClick={() => openOrderActions(order.id)}
-                              onKeyDown={(event) => handleOrderRowKeyDown(event, order.id)}
-                              aria-label={`Abrir pedido ${order.id}`}
-                            >
-                              <strong>#{order.id}</strong>
-                              <span>{formatDateTime(order.updatedAt || order.createdAt)}</span>
-                              <span>{order.requesterName || order.requesterUsername || '-'}</span>
-                              <span>{order.buyerName || order.buyerUsername || '-'}</span>
-                              <span>{order.requestName || '-'}</span>
-                              <span>{order.itemsCount}</span>
-                              <span
-                                className={
-                                  order.urgency === 'priority' ? 'urgency-label urgency-label--priority' : 'urgency-label'
-                                }
-                              >
-                                {order.urgency === 'priority' ? 'Prioridade' : 'Normal'}
-                              </span>
-                              <span className="status-chip">{formatOrderStatus(order.status)}</span>
-                              <span>
-                                {userCanReopenOrder ? (
-                                  <button
-                                    type="button"
-                                    className="button button--ghost"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      handleReopenOrder(order);
-                                    }}
-                                    disabled={reopeningOrderId === order.id}
-                                  >
-                                    {reopeningOrderId === order.id ? 'Reabrindo...' : 'Reabrir'}
-                                  </button>
-                                ) : (
-                                  '-'
-                                )}
-                              </span>
-                            </article>
-                          ))
-                        )}
-                      </div>
-                    </div>
+                    <OrderList
+                      orders={historicalOrders}
+                      onOpenOrder={openOrderActions}
+                      historical
+                      onReopenOrder={userCanReopenOrder ? handleReopenOrder : undefined}
+                      reopeningOrderId={reopeningOrderId}
+                    />
                   ) : null}
                 </>
               )}
@@ -2805,12 +2694,9 @@ function App() {
           <section className="dashboard-grid">
             <article className="panel">
               <div className="section-header section-header--page">
-                <div>
-                  <p className="eyebrow">Gerenciamento</p>
-                  <h1 className="page-title">Usuários</h1>
-                </div>
+                <h1>Usuários</h1>
 
-                <button type="button" className="button button--ghost" onClick={resetUserForm}>
+                <button type="button" className="button" onClick={resetUserForm}>
                   Novo Usuário
                 </button>
               </div>
@@ -2870,7 +2756,7 @@ function App() {
 
                 {formMessage ? <p className="feedback">{formMessage}</p> : null}
 
-                <button type="submit" className="button" disabled={isSavingUser}>
+                <button type="submit" className="button button--primary" disabled={isSavingUser}>
                   {isSavingUser
                     ? 'Salvando...'
                     : userForm.id
@@ -2883,7 +2769,6 @@ function App() {
             <article className="panel">
               <div className="section-header">
                 <div>
-                  <p className="eyebrow">Base atual</p>
                   <h2>Lista de Usuários</h2>
                 </div>
               </div>
@@ -2904,7 +2789,7 @@ function App() {
                       <div className="user-card__actions">
                         <button
                           type="button"
-                          className="button button--ghost"
+                          className="button"
                           onClick={() => handleEditUser(user)}
                         >
                           Editar
@@ -2925,8 +2810,7 @@ function App() {
             </article>
           </section>
         ) : null}
-      </main>
-    </div>
+    </AuthenticatedShell>
   );
 }
 

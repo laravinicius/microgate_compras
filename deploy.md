@@ -1,5 +1,7 @@
 # Deploy Homologacao (HML) -> Producao (PRD)
 
+Dominio principal do Compras: `compras.microgateit.com.br`. Para a troca de dominio, consultar `domain-migration.md`, incluindo coexistencia com o endereco antigo e reversao dos emails.
+
 Este documento descreve como replicar em producao o ambiente validado em homologacao no Ubuntu.
 
 Padrao definido para facilitar a replica:
@@ -51,7 +53,8 @@ Arquivo: `/var/www/microgate_compras/backend/.env`
 NODE_ENV=production
 HOST=127.0.0.1
 PORT=4000
-FRONTEND_URL=https://compras.seudominio.com.br
+FRONTEND_URL=https://compras.microgateit.com.br
+FRONTEND_URLS=https://compras.microgateit.com.br,https://compras.microgateinformatica.com.br,https://portal.microgateinformatica.com.br,https://restrito.microgateinformatica.com.br,http://192.168.101.42,http://192.168.101.42:8081
 DATABASE_URL=postgresql://usuario:senha@IP_DO_SERVIDOR_BANCO:5432/compras_db
 AUTH_SECRET=gere_um_segredo_forte_com_32_bytes_ou_mais
 ENABLE_EMAIL=true
@@ -77,16 +80,16 @@ Inicializacao do backend:
 
 ```bash
 cd /var/www/microgate_compras/backend
-pm2 start src/server.js --name compras-backend
+pm2 startOrReload ecosystem.config.cjs --only compras-backend --env prd --update-env
 pm2 save
 pm2 startup
 ```
 
-Opcional com arquivo de configuracao:
+Em homologacao, selecione explicitamente o ambiente HML:
 
 ```bash
 cd /var/www/microgate_compras/backend
-pm2 start ecosystem.config.cjs
+pm2 startOrReload ecosystem.config.cjs --only compras-backend --env hml --update-env
 pm2 save
 pm2 startup
 ```
@@ -99,7 +102,8 @@ Comandos uteis:
 ```bash
 pm2 status
 pm2 logs compras-backend
-pm2 restart compras-backend
+pm2 startOrReload ecosystem.config.cjs --only compras-backend --env prd --update-env
+pm2 save
 pm2 stop compras-backend
 ```
 
@@ -196,7 +200,7 @@ O Nginx nao executa Node.js. Ele deve:
 ```nginx
 server {
     listen 80;
-    server_name compras.seudominio.com.br;
+    server_name compras.microgateit.com.br compras.microgateinformatica.com.br;
 
     root /var/www/microgate_compras/frontend/dist;
     index index.html;
@@ -286,7 +290,8 @@ Quando voce criar um banco proprio de homologacao:
 
 ```bash
 cd /var/www/microgate_compras/backend
-pm2 restart compras-backend
+pm2 startOrReload ecosystem.config.cjs --only compras-backend --env hml --update-env
+pm2 save
 ```
 
 ### PM2
